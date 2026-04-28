@@ -1,0 +1,292 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+  DELETED
+}
+
+enum Gender {
+  MALE
+  FEMALE
+  NON_BINARY
+  OTHER
+  PREFER_NOT_TO_SAY
+}
+
+enum SwipeDirection {
+  LIKE
+  PASS
+  SUPERLIKE
+}
+
+enum MatchStatus {
+  ACTIVE
+  UNMATCHED
+}
+
+enum MessageKind {
+  TEXT
+  SYSTEM
+}
+
+enum ReportReason {
+  SPAM
+  HARASSMENT
+  HATE
+  NUDITY
+  IMPERSONATION
+  UNDERAGE
+  OTHER
+}
+
+model User {
+  id                String     @id @default(cuid())
+  email             String     @unique
+  emailVerified     Boolean    @default(false)
+  status            UserStatus @default(ACTIVE)
+  createdAt         DateTime   @default(now())
+  updatedAt         DateTime   @updatedAt
+  lastLoginAt       DateTime?
+
+  authenticityScore Int        @default(0)
+  riskScore         Int        @default(0)
+
+  profile        Profile?
+  photos         Photo[]
+
+  sentSwipes     Swipe[]    @relation("SentSwipes")
+  receivedSwipes Swipe[]    @relation("ReceivedSwipes")
+
+  matchesA       Match[]    @relation("MatchA")
+  matchesB       Match[]    @relation("MatchB")
+
+  messagesSent   Message[]  @relation("MessagesSent")
+
+  reportsMade    Report[]   @relation("ReportsMade")
+  reportsAgainst Report[]   @relation("ReportsAgainst")
+
+  blocksMade     Block[]    @relation("BlocksMade")
+  blockedBy      Block[]    @relation("BlockedBy")
+
+  otps           EmailOtp[]
+  auditLogs      AuditLog[]
+
+  @@index([status])
+  @@index([createdAt])
+}
+
+model EmailOtp {
+  id         String   @id @default(cuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  purpose    String
+  codeHash   String
+  expiresAt  DateTime
+  consumedAt DateTime?
+  createdAt  DateTime @default(now())
+
+  ip         String?
+  userAgent  String?
+
+  @@index([userId, purpose])
+  @@index([expiresAt])
+  @@index([consumedAt])
+}
+
+model Profile {
+  id          String   @id @default(cuid())
+  userId      String   @unique
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  displayName String
+  bio         String   @default("")
+  gender      Gender?  @default(PREFER_NOT_TO_SAY)
+  dob         DateTime?
+
+  department  String?
+  yearOfStudy Int?
+  program     String?
+  campus      String?
+
+  personalitySummary String?
+  personalityVector  Json?
+
+  completenessScore  Int     @default(0)
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  interests   ProfileInterest[]
+  tags        ProfileTag[]
+
+  @@index([department])
+  @@index([yearOfStudy])
+}
+
+model Photo {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  url       String
+  blurhash  String?
+  position  Int      @default(0)
+  isPrimary Boolean  @default(false)
+
+  moderationStatus String @default("PENDING")
+  moderationMeta   Json?
+
+  createdAt DateTime @default(now())
+
+  @@index([userId, position])
+}
+
+model Interest {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  createdAt DateTime @default(now())
+
+  profiles  ProfileInterest[]
+}
+
+model ProfileInterest {
+  profileId  String
+  interestId String
+
+  profile   Profile  @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  interest  Interest @relation(fields: [interestId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@id([profileId, interestId])
+  @@index([interestId])
+}
+
+model ProfileTag {
+  id        String   @id @default(cuid())
+  profileId String
+  profile   Profile  @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  label     String
+  source    String   @default("AI")
+  score     Float?
+
+  createdAt DateTime @default(now())
+
+  @@index([profileId])
+  @@index([label])
+}
+
+model Swipe {
+  id          String          @id @default(cuid())
+  fromUserId  String
+  toUserId    String
+  direction   SwipeDirection
+  createdAt   DateTime        @default(now())
+
+  fromUser    User            @relation("SentSwipes", fields: [fromUserId], references: [id], onDelete: Cascade)
+  toUser      User            @relation("ReceivedSwipes", fields: [toUserId], references: [id], onDelete: Cascade)
+
+  compatibilityScore Int?
+  rankScore          Float?
+  modelMeta          Json?
+
+  @@unique([fromUserId, toUserId])
+  @@index([toUserId, createdAt])
+}
+
+model Match {
+  id          String      @id @default(cuid())
+  userAId     String
+  userBId     String
+  status      MatchStatus @default(ACTIVE)
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  userA       User        @relation("MatchA", fields: [userAId], references: [id], onDelete: Cascade)
+  userB       User        @relation("MatchB", fields: [userBId], references: [id], onDelete: Cascade)
+
+  lastMessageAt DateTime?
+
+  compatibilityScore Int?
+  modelMeta          Json?
+
+  messages    Message[]
+
+  @@unique([userAId, userBId])
+  @@index([userAId, lastMessageAt])
+  @@index([userBId, lastMessageAt])
+}
+
+model Message {
+  id        String      @id @default(cuid())
+  matchId   String
+  senderId  String
+  kind      MessageKind @default(TEXT)
+  body      String
+  createdAt DateTime    @default(now())
+
+  toxicityScore  Float?
+  moderationMeta Json?
+
+  match     Match       @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  sender    User        @relation("MessagesSent", fields: [senderId], references: [id], onDelete: Cascade)
+
+  @@index([matchId, createdAt])
+  @@index([senderId, createdAt])
+}
+
+model Report {
+  id          String       @id @default(cuid())
+  reporterId  String
+  reportedId  String
+  reason      ReportReason
+  details     String       @default("")
+  createdAt   DateTime     @default(now())
+
+  modelMeta   Json?
+
+  reporter    User         @relation("ReportsMade", fields: [reporterId], references: [id], onDelete: Cascade)
+  reported    User         @relation("ReportsAgainst", fields: [reportedId], references: [id], onDelete: Cascade)
+
+  @@index([reportedId, createdAt])
+  @@index([reporterId, createdAt])
+}
+
+model Block {
+  id          String   @id @default(cuid())
+  blockerId   String
+  blockedId   String
+  createdAt   DateTime @default(now())
+
+  blocker     User     @relation("BlocksMade", fields: [blockerId], references: [id], onDelete: Cascade)
+  blocked     User     @relation("BlockedBy", fields: [blockedId], references: [id], onDelete: Cascade)
+
+  @@unique([blockerId, blockedId])
+  @@index([blockedId])
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  action    String
+  meta      Json?
+  ip        String?
+  userAgent String?
+  createdAt DateTime @default(now())
+
+  @@index([action, createdAt])
+  @@index([userId, createdAt])
+}
+

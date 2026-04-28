@@ -1,0 +1,13 @@
+{
+  "name": "@rinki/shared",
+  "private": true,
+  "version": "0.0.1",
+  "type": "module",
+  "exports": {
+    "./schemas": "./src/schemas.ts"
+  },
+  "dependencies": {
+    "zod": "^4.1.8"
+  }
+}
+
